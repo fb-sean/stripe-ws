@@ -110,6 +110,7 @@ module.exports = () => {
             serverId,
             bot,
             plan,
+            promoCode,
         } = req.body;
 
         if (!userId || !bot) return res.status(400).json({
@@ -124,7 +125,7 @@ module.exports = () => {
             });
         }
 
-        const link = await StripeHelper.createCheckout(userId, serverId, bot, plan);
+        const link = await StripeHelper.createCheckout(userId, serverId, bot, plan, promoCode);
 
         if (!link) {
             return res.status(400).json({

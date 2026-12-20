@@ -64,7 +64,32 @@ async function fetchSubscription(subscriptionId, customerId) {
     };
 }
 
-async function createCheckout(userId, serverId = 'none', bot, plan = null) {
+// Codes, die ein Bot direkt anwenden darf (z. B. Rabatt-Knopf auf der Website), stehen pro
+// Produkt in bots.json unter `directPromoCodes`. Ohne Eintrag wird kein Code direkt
+// angewendet; andere Codes bleiben über das Promo-Feld im Checkout eingebbar.
+const PROMO_CACHE_MS = 10 * 60 * 1000;
+const promoCache = new Map();
+
+async function resolvePromotionCode(product, code) {
+    const allowed = Array.isArray(product?.directPromoCodes) ? product.directPromoCodes : [];
+    if (typeof code !== 'string' || !allowed.includes(code)) return null;
+
+    const cached = promoCache.get(code);
+    if (cached && cached.expires > Date.now()) return cached.id;
+
+    try {
+        const result = await stripe.promotionCodes.list({code, active: true, limit: 1});
+        const id = result?.data?.[0]?.id ?? null;
+        promoCache.set(code, {id, expires: Date.now() + PROMO_CACHE_MS});
+        return id;
+    } catch (err) {
+        // Kein Cache bei Fehlern, sonst bekäme jeder 10 Minuten lang keinen Rabatt.
+        console.log(`${new Date().toISOString()} -> [Stripe] => Failed to resolve promotion code ${code}`);
+        return null;
+    }
+}
+
+async function createCheckout(userId, serverId = 'none', bot, plan = null, promoCode = null) {
     const product = bots.products[bot];
     if (!product) {
         return false;
@@ -75,10 +100,13 @@ async function createCheckout(userId, serverId = 'none', bot, plan = null) {
         return false;
     }
 
-    const session = await stripe.checkout.sessions.create({
+    // Stripe erlaubt discounts und allow_promotion_codes nicht gleichzeitig: mit gültigem
+    // Direkt-Code ist der Rabatt vorausgefüllt, sonst bleibt das Promo-Feld wie bisher.
+    const promotionCodeId = await resolvePromotionCode(product, promoCode);
+
+    const params = {
         success_url: product.success_url ? product.success_url.replaceAll('{serverId}', serverId).replaceAll('{userId}', userId) : undefined,
         cancel_url: product.cancel_url ? product.cancel_url.replaceAll('{serverId}', serverId).replaceAll('{userId}', userId) : undefined,
-        allow_promotion_codes: true,
         billing_address_collection: 'required',
         consent_collection: {
             terms_of_service: 'required',
@@ -106,9 +134,24 @@ async function createCheckout(userId, serverId = 'none', bot, plan = null) {
             {price: priceId, quantity: 1},
         ],
         mode: product.mode ?? 'subscription',
-    }, {
+    };
+    const options = {
         apiVersion: '2025-11-17.clover; managed_payments_preview=v1'
-    });
+    };
+
+    let session = null;
+    if (promotionCodeId) {
+        try {
+            session = await stripe.checkout.sessions.create({...params, discounts: [{promotion_code: promotionCodeId}]}, options);
+        } catch (err) {
+            // Code gilt nicht für diesen Preis (applies_to, Limits ...): wie bisher mit freiem Promo-Feld.
+            console.log(`${new Date().toISOString()} -> [Stripe] => Promotion code ${promoCode} rejected for ${priceId}, falling back`);
+        }
+    }
+
+    if (!session) {
+        session = await stripe.checkout.sessions.create({...params, allow_promotion_codes: true}, options);
+    }
 
     return session.url;
 }

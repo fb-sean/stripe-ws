@@ -49,7 +49,8 @@ You can choose either provide an id array to support multiple plans or a single 
         "yearly": "<price_id>"
       },
       "success_url": "<url_on_success>",
-      "cancel_url": "<url_on_cancel>"
+      "cancel_url": "<url_on_cancel>",
+      "directPromoCodes": ["<PROMO_CODE>"] // optional
     },
     ...
   }
@@ -70,6 +71,13 @@ In the `bots.json` file, you can use placeholders in `success_url` and `cancel_u
 
 - `{serverId}`: Replaced with the server ID where the transaction is initiated.
 - `{userId}`: Replaced with the user ID initiating the transaction.
+
+## Direct Promotion Codes
+A client may send a `promoCode` with a checkout request (HTTP body or WebSocket message). It is only applied
+when it is listed in `directPromoCodes` of that product and an active Stripe promotion code with this code
+exists; the checkout then opens with the discount pre-filled. Otherwise, or if Stripe rejects the code for the
+price, the checkout opens as before with the free promotion code field. Products without `directPromoCodes`
+never apply a code directly.
 
 ## Contributions and Feedback
 Your contributions and feedback are welcome to improve this project. Feel free to submit issues or pull requests for enhancements.

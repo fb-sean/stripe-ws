@@ -56,7 +56,8 @@ module.exports = () => {
                 userId,
                 serverId,
                 bot,
-                plan
+                plan,
+                promoCode
             } = data;
 
             if (!userId || !serverId || !bot) return;
@@ -65,7 +66,7 @@ module.exports = () => {
                 return;
             }
 
-            const link = await StripeHelper.createCheckout(userId, serverId, bot, plan);
+            const link = await StripeHelper.createCheckout(userId, serverId, bot, plan, promoCode);
 
             if (!link) return;
 
